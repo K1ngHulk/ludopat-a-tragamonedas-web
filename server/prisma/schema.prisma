@@ -36,3 +36,10 @@ model SystemLog {
   pdfPath       String
   recordCount   Int
 }
+
+model Ingreso {
+  id        Int      @id @default(autoincrement())
+  dni       String
+  salaId    String
+  fechaHora DateTime @default(now())
+}

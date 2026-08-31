@@ -3,6 +3,7 @@ import api from '../api';
 import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { FaUpload, FaSignOutAlt, FaSearch, FaDownload, FaDatabase, FaShieldAlt, FaDice, FaDesktop, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 interface LudopataRecord {
   id: number;
@@ -20,6 +21,15 @@ const AdminDashboard = () => {
   const [uploading, setUploading] = useState(false);
   const [lastUpload, setLastUpload] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [ingresos, setIngresos] = useState<{ salaId: string; _count: { id: number } }[]>([]);
+  
+  // Chart State
+  const [selectedSala, setSelectedSala] = useState<string | null>(null);
+  const [startDate, setStartDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [activePreset, setActivePreset] = useState<string | null>('hoy');
+  const [chartData, setChartData] = useState<any[]>([]);
+  const [loadingChart, setLoadingChart] = useState(false);
   
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -37,6 +47,14 @@ const AdminDashboard = () => {
       setRecords(response.data.data);
       setLastUpload(response.data.lastUpload);
       setCurrentPage(1); // Reset to first page on new data
+
+      // Fetch today's ingresos
+      try {
+        const resIngresos = await api.get('/admin/ingresos-hoy');
+        setIngresos(resIngresos.data.data);
+      } catch (err) {
+        console.error('Error fetching ingresos:', err);
+      }
     } catch (error) {
       console.error('Error fetching records:', error);
     } finally {
@@ -47,6 +65,57 @@ const AdminDashboard = () => {
   useEffect(() => {
     fetchRecords();
   }, [search]);
+
+  // Fetch Chart Data
+  useEffect(() => {
+    if (selectedSala && startDate && endDate) {
+      const fetchChart = async () => {
+        setLoadingChart(true);
+        try {
+          const response = await api.get('/admin/ingresos-grafico', {
+            params: { salaId: selectedSala, startDate, endDate }
+          });
+          setChartData(response.data.data);
+        } catch (error) {
+          console.error('Error fetching chart data:', error);
+        } finally {
+          setLoadingChart(false);
+        }
+      };
+      fetchChart();
+    }
+  }, [selectedSala, startDate, endDate]);
+
+  const setDatePreset = (preset: 'hoy' | 'ayer' | 'semana' | 'mes') => {
+    setActivePreset(preset);
+    const today = new Date();
+    const formatDate = (d: Date) => {
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+    
+    if (preset === 'hoy') {
+      setStartDate(formatDate(today));
+      setEndDate(formatDate(today));
+    } else if (preset === 'ayer') {
+      const ayer = new Date(today);
+      ayer.setDate(ayer.getDate() - 1);
+      setStartDate(formatDate(ayer));
+      setEndDate(formatDate(ayer));
+    } else if (preset === 'semana') {
+      const inicioSemana = new Date(today);
+      const day = inicioSemana.getDay() || 7;
+      inicioSemana.setDate(inicioSemana.getDate() - day + 1);
+      setStartDate(formatDate(inicioSemana));
+      setEndDate(formatDate(today));
+    } else if (preset === 'mes') {
+      const inicioMes = new Date(today.getFullYear(), today.getMonth(), 1);
+      setStartDate(formatDate(inicioMes));
+      setEndDate(formatDate(today));
+    }
+  };
 
   // Pagination Logic
   const indexOfLastItem = currentPage * itemsPerPage;
@@ -191,11 +260,131 @@ const AdminDashboard = () => {
           </div>
           <div className="flex gap-2">
             <div className="bg-security-900/50 border border-security-800 px-4 py-2 rounded-lg">
-              <span className="text-xs text-security-500 uppercase font-bold block">Total Registros</span>
+              <span className="text-xs text-security-500 uppercase font-bold block">Total Registros (DNI)</span>
               <span className="text-xl font-mono font-bold text-white">{records.length}</span>
             </div>
           </div>
         </div>
+
+        {/* Ingresos Hoy Widget */}
+        <div className="mb-8">
+          <h3 className="text-lg font-bold text-white flex items-center gap-2 mb-3">
+            <FaDesktop className="text-security-primary" /> Accesos APTOS Hoy (Por Sala)
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+            {ingresos.length === 0 ? (
+              <div className="col-span-full bg-security-900/30 border border-security-800 rounded-xl p-4 text-security-500 text-sm text-center">
+                Aún no hay ingresos registrados el día de hoy.
+              </div>
+            ) : (
+              ingresos.map((ingreso) => (
+                <button 
+                  key={ingreso.salaId} 
+                  onClick={() => setSelectedSala(ingreso.salaId)}
+                  className={`bg-security-900/60 border ${selectedSala === ingreso.salaId ? 'border-security-primary ring-2 ring-security-primary/20' : 'border-security-700/50 hover:bg-security-800/80'} p-3 rounded-xl flex flex-col items-center justify-center transition-all shadow-lg focus:outline-none`}
+                >
+                  <span className="text-[10px] text-security-400 font-bold uppercase tracking-widest text-center truncate w-full">
+                    {ingreso.salaId.replace('sala_', 'SALA ')}
+                  </span>
+                  <span className="text-3xl font-black text-security-success mt-1 drop-shadow-md">
+                    {ingreso._count.id}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Gráfico Detallado (Aparece al seleccionar una sala) */}
+        {selectedSala && (
+          <div className="mb-8 bg-security-900/60 border border-security-700/50 rounded-2xl p-6 shadow-2xl animate-fade-in relative overflow-hidden">
+            <div className="absolute inset-0 bg-security-primary/5 pointer-events-none"></div>
+            <div className="relative z-10">
+              <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4 border-b border-security-800 pb-4">
+                <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                  <FaDesktop className="text-security-primary" /> 
+                  Afluencia: {selectedSala.replace('sala_', 'SALA ').toUpperCase()}
+                </h3>
+                
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full xl:w-auto overflow-x-auto pb-2 sm:pb-0">
+                  <div className="flex bg-security-950/50 border border-security-800 rounded-lg p-1 shrink-0">
+                    <button onClick={() => setDatePreset('hoy')} className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${activePreset === 'hoy' ? 'bg-security-primary text-white' : 'text-security-400 hover:text-white hover:bg-security-800'}`}>Hoy</button>
+                    <button onClick={() => setDatePreset('ayer')} className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${activePreset === 'ayer' ? 'bg-security-primary text-white' : 'text-security-400 hover:text-white hover:bg-security-800'}`}>Ayer</button>
+                    <button onClick={() => setDatePreset('semana')} className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${activePreset === 'semana' ? 'bg-security-primary text-white' : 'text-security-400 hover:text-white hover:bg-security-800'}`}>Esta Semana</button>
+                    <button onClick={() => setDatePreset('mes')} className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${activePreset === 'mes' ? 'bg-security-primary text-white' : 'text-security-400 hover:text-white hover:bg-security-800'}`}>Este Mes</button>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input 
+                      type="date" 
+                      value={startDate}
+                      onChange={(e) => { setStartDate(e.target.value); setActivePreset(null); }}
+                      className="bg-security-950/50 border border-security-700 rounded-lg px-2 py-1 text-white focus:outline-none focus:border-security-primary text-xs font-mono"
+                    />
+                    <span className="text-security-500 text-xs">a</span>
+                    <input 
+                      type="date" 
+                      value={endDate}
+                      onChange={(e) => { setEndDate(e.target.value); setActivePreset(null); }}
+                      className="bg-security-950/50 border border-security-700 rounded-lg px-2 py-1 text-white focus:outline-none focus:border-security-primary text-xs font-mono"
+                    />
+                  </div>
+
+                  <button 
+                    onClick={() => setSelectedSala(null)}
+                    className="p-1 px-4 ml-auto text-security-400 hover:text-white hover:bg-security-danger/20 rounded-lg transition-colors text-sm font-bold shrink-0"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-[300px] w-full">
+                {loadingChart ? (
+                  <div className="flex items-center justify-center h-full">
+                    <div className="w-10 h-10 border-4 border-security-primary border-t-transparent rounded-full animate-spin"></div>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: -20 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
+                      <XAxis 
+                        dataKey="label" 
+                        stroke="#6b7280" 
+                        fontSize={12} 
+                        tickLine={false} 
+                        axisLine={false} 
+                      />
+                      <YAxis 
+                        stroke="#6b7280" 
+                        fontSize={12} 
+                        tickLine={false} 
+                        axisLine={false} 
+                        allowDecimals={false}
+                      />
+                      <Tooltip 
+                        contentStyle={{ backgroundColor: '#111827', borderColor: '#374151', color: '#fff', borderRadius: '0.75rem', padding: '10px' }}
+                        itemStyle={{ color: '#3b82f6', fontWeight: 'bold' }}
+                        labelStyle={{ color: '#9ca3af', marginBottom: '5px' }}
+                        cursor={{ stroke: '#374151', strokeWidth: 1, strokeDasharray: '5 5' }}
+                      />
+                      <Line 
+                        type="monotone" 
+                        dataKey="count" 
+                        name="Ingresos"
+                        stroke="#3b82f6" 
+                        strokeWidth={3} 
+                        dot={{ r: 4, fill: '#111827', strokeWidth: 2 }} 
+                        activeDot={{ r: 6, fill: '#3b82f6', stroke: '#60a5fa', strokeWidth: 2 }} 
+                        animationDuration={1500}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Actions Bar */}
         <div className="flex flex-col md:flex-row gap-4 mb-6 bg-security-900/40 p-4 rounded-xl border border-security-800 backdrop-blur-sm">

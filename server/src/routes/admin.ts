@@ -154,4 +154,127 @@ router.get('/stats', authenticateToken, async (req, res) => {
   }
 });
 
+// Ingreso stats (Today)
+router.get('/ingresos-hoy', authenticateToken, async (req, res) => {
+  try {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+
+    const ingresosGrouped = await prisma.ingreso.groupBy({
+      by: ['salaId'],
+      where: {
+        fechaHora: {
+          gte: startOfDay,
+        },
+      },
+      _count: {
+        id: true,
+      },
+      orderBy: {
+        _count: {
+          id: 'desc'
+        }
+      }
+    });
+    
+    res.json({ data: ingresosGrouped });
+  } catch (error) {
+    res.status(500).json({ error: 'Error al obtener ingresos' });
+  }
+});
+
+// Ingreso Gráfico (Intervalos)
+router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
+  const { salaId, startDate, endDate } = req.query;
+  
+  if (!salaId || !startDate || !endDate) {
+    return res.status(400).json({ error: 'salaId, startDate y endDate son requeridos' });
+  }
+
+  try {
+    const [startYear, startMonth, startDay] = String(startDate).split('-');
+    const start = new Date(Number(startYear), Number(startMonth) - 1, Number(startDay));
+    start.setHours(0, 0, 0, 0);
+    
+    const [endYear, endMonth, endDay] = String(endDate).split('-');
+    const end = new Date(Number(endYear), Number(endMonth) - 1, Number(endDay));
+    end.setHours(23, 59, 59, 999);
+
+    const isSameDay = start.toDateString() === end.toDateString();
+
+    const ingresos = await prisma.ingreso.findMany({
+      where: {
+        salaId: String(salaId),
+        fechaHora: {
+          gte: start,
+          lte: end,
+        },
+      },
+      select: {
+        fechaHora: true
+      },
+      orderBy: {
+        fechaHora: 'asc'
+      }
+    });
+
+    let chartData: any[] = [];
+
+    if (isSameDay) {
+      // Group by hour
+      chartData = Array.from({ length: 24 }, (_, i) => ({
+        label: `${String(i).padStart(2, '0')}:00`,
+        count: 0
+      }));
+
+      ingresos.forEach(ingreso => {
+        const hour = ingreso.fechaHora.getHours();
+        chartData[hour].count += 1;
+      });
+    } else {
+      // Group by date
+      const diffTime = Math.abs(end.getTime() - start.getTime());
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+      const formatLabel = (date: Date) => {
+        if (diffDays <= 7) {
+          const dias = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+          return dias[date.getDay()];
+        } else {
+          return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
+        }
+      };
+
+      // Ensure we preserve exact dates for mapping, then convert to labels for the chart
+      const dataMap = new Map(); // Key: exact YYYY-MM-DD, Value: count
+      const labelsMap = new Map(); // Key: exact YYYY-MM-DD, Value: Label
+
+      const current = new Date(start);
+      while (current <= end) {
+        const exactKey = current.toISOString().split('T')[0];
+        dataMap.set(exactKey, 0);
+        labelsMap.set(exactKey, formatLabel(current));
+        current.setDate(current.getDate() + 1);
+      }
+
+      ingresos.forEach(ingreso => {
+        const exactKey = ingreso.fechaHora.toISOString().split('T')[0];
+        if (dataMap.has(exactKey)) {
+          dataMap.set(exactKey, dataMap.get(exactKey) + 1);
+        }
+      });
+
+      chartData = Array.from(dataMap.entries()).map(([exactKey, count]) => ({
+        label: labelsMap.get(exactKey),
+        count
+      }));
+    }
+
+    res.json({ data: chartData });
+  } catch (error) {
+    console.error('Error fetching ingresos-grafico:', error);
+    res.status(500).json({ error: 'Error al obtener datos del gráfico' });
+  }
+});
+
 export default router;

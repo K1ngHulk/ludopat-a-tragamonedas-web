@@ -18,10 +18,26 @@ const SecurityCheck = () => {
   const [data, setData] = useState<LudopataData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [sala, setSala] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-focus input always
+  // Auto-focus input always and load sala
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const salaParam = params.get('sala');
+    
+    if (salaParam) {
+      setSala(salaParam);
+      localStorage.setItem('sala_id', salaParam);
+    } else {
+      const savedSala = localStorage.getItem('sala_id');
+      if (savedSala) {
+        setSala(savedSala);
+      } else {
+        setError('ATENCIÓN: Parámetro "sala" no configurado en la URL (?sala=ID)');
+      }
+    }
+
     const focusInput = () => inputRef.current?.focus();
     focusInput();
     window.addEventListener('click', focusInput);
@@ -34,12 +50,17 @@ const SecurityCheck = () => {
       return;
     }
 
+    if (!sala) {
+      setError('ATENCIÓN: Parámetro "sala" no configurado en la URL (?sala=ID)');
+      return;
+    }
+
     setLoading(true);
     setError('');
     
     try {
       console.log('Searching:', searchDni);
-      const response = await api.get(`/security/verify/${searchDni}`);
+      const response = await api.post(`/security/verify`, { dni: searchDni, sala });
       if (response.data.found) {
         setResult('denied');
         setData(response.data.data);

@@ -5,8 +5,12 @@ const router = express.Router();
 const prisma = new PrismaClient();
 
 // Verify DNI
-router.get('/verify/:dni', async (req, res) => {
-  const { dni } = req.params;
+router.post('/verify', async (req, res) => {
+  const { dni, sala } = req.body;
+
+  if (!dni) {
+    return res.status(400).json({ error: 'El DNI es obligatorio' });
+  }
 
   try {
     const ludopata = await prisma.ludopata.findFirst({
@@ -16,8 +20,18 @@ router.get('/verify/:dni', async (req, res) => {
     });
 
     if (ludopata) {
+      // DNI en la lista de exclusión -> NO registramos ingreso
       return res.json({ found: true, data: ludopata });
     } else {
+      // DNI APTO -> Registramos el ingreso si viene la sala
+      if (sala) {
+        await prisma.ingreso.create({
+          data: {
+            dni,
+            salaId: sala
+          }
+        });
+      }
       return res.json({ found: false });
     }
   } catch (error: any) {
