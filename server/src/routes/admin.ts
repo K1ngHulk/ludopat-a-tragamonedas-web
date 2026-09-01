@@ -290,4 +290,77 @@ router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
   }
 });
 
+// Historial de Ingresos Detallado
+router.get('/historial-ingresos', authenticateToken, async (req, res) => {
+  const { startDate, endDate, salaId } = req.query;
+
+  if (!startDate || !endDate) {
+    return res.status(400).json({ error: 'startDate y endDate son requeridos' });
+  }
+
+  try {
+    const [startYear, startMonth, startDay] = String(startDate).split('-');
+    // Hora Perú (UTC-5): 00:00:00 Perú = 05:00:00 UTC
+    const start = new Date(Date.UTC(Number(startYear), Number(startMonth) - 1, Number(startDay), 5, 0, 0, 0));
+    
+    const [endYear, endMonth, endDay] = String(endDate).split('-');
+    // 23:59:59.999 Perú = 04:59:59.999 del día siguiente en UTC
+    const end = new Date(Date.UTC(Number(endYear), Number(endMonth) - 1, Number(endDay), 28, 59, 59, 999));
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return res.status(400).json({ error: 'Fechas inválidas' });
+    }
+
+    const whereClause: any = {
+      fechaHora: {
+        gte: start,
+        lte: end,
+      },
+    };
+
+    if (salaId && salaId !== 'todas') {
+      whereClause.salaId = String(salaId);
+    }
+
+    // Obtenemos los ingresos
+    const ingresos = await prisma.ingreso.findMany({
+      where: whereClause,
+      orderBy: {
+        fechaHora: 'desc'
+      }
+    });
+
+    // Calculamos frecuencias de DNI en este rango
+    const frecuenciasDni: Record<string, number> = {};
+    ingresos.forEach(ingreso => {
+      frecuenciasDni[ingreso.dni] = (frecuenciasDni[ingreso.dni] || 0) + 1;
+    });
+
+    // Verificamos dinámicamente si el DNI está en la DB ludopata para mayor certeza
+    const uniqueDnis = Array.from(new Set(ingresos.map(i => i.dni)));
+    const ludopatasInDb = await prisma.ludopata.findMany({
+      where: {
+        documento: { in: uniqueDnis }
+      },
+      select: { documento: true }
+    });
+    const ludopatasSet = new Set(ludopatasInDb.map(l => l.documento));
+
+    const responseData = ingresos.map(ingreso => ({
+      id: ingreso.id,
+      dni: ingreso.dni,
+      salaId: ingreso.salaId,
+      fechaHora: ingreso.fechaHora,
+      vecesIngresado: frecuenciasDni[ingreso.dni],
+      isLudopata: ludopatasSet.has(ingreso.dni) || ingreso.status === 'RECHAZADO',
+      status: ingreso.status
+    }));
+
+    res.json({ data: responseData });
+  } catch (error) {
+    console.error('Error fetching historial-ingresos:', error);
+    res.status(500).json({ error: 'Error al obtener historial de ingresos' });
+  }
+});
+
 export default router;

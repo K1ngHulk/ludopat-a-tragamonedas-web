@@ -42,4 +42,5 @@ model Ingreso {
   dni       String
   salaId    String
   fechaHora DateTime @default(now())
+  status    String   @default("APTO")
 }

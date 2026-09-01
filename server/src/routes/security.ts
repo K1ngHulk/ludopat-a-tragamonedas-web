@@ -20,7 +20,16 @@ router.post('/verify', async (req, res) => {
     });
 
     if (ludopata) {
-      // DNI en la lista de exclusión -> NO registramos ingreso
+      // DNI en la lista de exclusión -> Registramos intento rechazado
+      if (sala) {
+        await prisma.ingreso.create({
+          data: {
+            dni,
+            salaId: sala,
+            status: "RECHAZADO"
+          }
+        });
+      }
       return res.json({ found: true, data: ludopata });
     } else {
       // DNI APTO -> Registramos el ingreso si viene la sala
@@ -28,7 +37,8 @@ router.post('/verify', async (req, res) => {
         await prisma.ingreso.create({
           data: {
             dni,
-            salaId: sala
+            salaId: sala,
+            status: "APTO"
           }
         });
       }

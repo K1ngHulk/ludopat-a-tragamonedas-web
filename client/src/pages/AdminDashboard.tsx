@@ -15,6 +15,16 @@ interface LudopataRecord {
   fechaPublicacion: string;
 }
 
+interface HistorialIngreso {
+  id: number;
+  dni: string;
+  salaId: string;
+  fechaHora: string;
+  vecesIngresado: number;
+  isLudopata: boolean;
+  status: string;
+}
+
 const AdminDashboard = () => {
   const [records, setRecords] = useState<LudopataRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -34,6 +44,14 @@ const AdminDashboard = () => {
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
+
+  // Historial State
+  const [historialRecords, setHistorialRecords] = useState<HistorialIngreso[]>([]);
+  const [historialLoading, setHistorialLoading] = useState(false);
+  const [historialStartDate, setHistorialStartDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [historialEndDate, setHistorialEndDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [historialSala, setHistorialSala] = useState<string>('todas');
+  const [historialPage, setHistorialPage] = useState(1);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
@@ -86,6 +104,29 @@ const AdminDashboard = () => {
     }
   }, [selectedSala, startDate, endDate]);
 
+  const fetchHistorial = async () => {
+    setHistorialLoading(true);
+    try {
+      const response = await api.get('/admin/historial-ingresos', {
+        params: { 
+          startDate: historialStartDate, 
+          endDate: historialEndDate, 
+          salaId: historialSala 
+        }
+      });
+      setHistorialRecords(response.data.data);
+      setHistorialPage(1);
+    } catch (error) {
+      console.error('Error fetching historial:', error);
+    } finally {
+      setHistorialLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchHistorial();
+  }, [historialStartDate, historialEndDate, historialSala]);
+
   const setDatePreset = (preset: 'hoy' | 'ayer' | 'semana' | 'mes') => {
     setActivePreset(preset);
     const today = new Date();
@@ -136,6 +177,40 @@ const AdminDashboard = () => {
 
     for (let i = 1; i <= totalPages; i++) {
       if (i === 1 || i === totalPages || (i >= currentPage - delta && i <= currentPage + delta)) {
+        range.push(i);
+      }
+    }
+
+    for (let i of range) {
+      if (l) {
+        if (i - l === 2) {
+          rangeWithDots.push(l + 1);
+        } else if (i - l !== 1) {
+          rangeWithDots.push('...');
+        }
+      }
+      rangeWithDots.push(i);
+      l = i;
+    }
+
+    return rangeWithDots;
+  };
+
+  // Pagination Logic for Historial
+  const historialItemsPerPage = 15;
+  const hIndexOfLastItem = historialPage * historialItemsPerPage;
+  const hIndexOfFirstItem = hIndexOfLastItem - historialItemsPerPage;
+  const hCurrentItems = historialRecords.slice(hIndexOfFirstItem, hIndexOfLastItem);
+  const hTotalPages = Math.ceil(historialRecords.length / historialItemsPerPage);
+
+  const hGetPageNumbers = () => {
+    const delta = 2;
+    const range = [];
+    const rangeWithDots = [];
+    let l;
+
+    for (let i = 1; i <= hTotalPages; i++) {
+      if (i === 1 || i === hTotalPages || (i >= historialPage - delta && i <= historialPage + delta)) {
         range.push(i);
       }
     }
@@ -540,6 +615,154 @@ const AdminDashboard = () => {
               <span>Sistema Operativo</span>
             </div>
           </div>
+        </div>
+
+        {/* Historial de Escaneos (Detección de Duplicados) */}
+        <div className="mt-12 mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h2 className="text-3xl font-bold text-white mb-2 flex items-center gap-3">
+              <FaShieldAlt className="text-security-primary" />
+              Auditoría de Escaneos
+            </h2>
+            <p className="text-security-400">Verifique ingresos múltiples y bloqueos de ludópatas.</p>
+          </div>
+        </div>
+
+        <div className="bg-security-900/40 backdrop-blur-md rounded-xl border border-security-800 p-6 shadow-2xl mb-12">
+          {/* Filters */}
+          <div className="flex flex-wrap gap-4 items-end mb-6 bg-security-950/50 p-4 rounded-lg border border-security-800">
+            <div>
+              <label className="block text-xs font-bold text-security-500 uppercase mb-1">Fecha Inicio</label>
+              <input 
+                type="date" 
+                value={historialStartDate}
+                onChange={(e) => setHistorialStartDate(e.target.value)}
+                className="bg-security-900 border border-security-700 rounded-lg px-3 py-2 text-white focus:border-security-primary focus:outline-none text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-security-500 uppercase mb-1">Fecha Fin</label>
+              <input 
+                type="date" 
+                value={historialEndDate}
+                onChange={(e) => setHistorialEndDate(e.target.value)}
+                className="bg-security-900 border border-security-700 rounded-lg px-3 py-2 text-white focus:border-security-primary focus:outline-none text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-security-500 uppercase mb-1">Sala</label>
+              <select 
+                value={historialSala}
+                onChange={(e) => setHistorialSala(e.target.value)}
+                className="bg-security-900 border border-security-700 rounded-lg px-3 py-2 text-white focus:border-security-primary focus:outline-none text-sm min-w-[150px]"
+              >
+                <option value="todas">Todas las Salas</option>
+                <option value="sala_ambar">SALA AMBAR</option>
+                <option value="sala_atlantic">SALA ATLANTIC</option>
+                <option value="sala_gambinos">SALA GAMBINOS</option>
+                <option value="sala_blackjack">SALA BLACKJACK</option>
+                <option value="sala_blackjack2">SALA BLACKJACK 2</option>
+                <option value="sala_dora2">SALA DORA 2</option>
+              </select>
+            </div>
+            <button 
+              onClick={fetchHistorial}
+              disabled={historialLoading}
+              className="bg-security-primary hover:bg-blue-600 text-white px-6 py-2 rounded-lg font-bold transition-colors disabled:opacity-50 h-[38px] flex items-center justify-center min-w-[100px]"
+            >
+              {historialLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> : 'Filtrar'}
+            </button>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-x-auto border border-security-800 rounded-lg">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-security-950/80 border-b border-security-800">
+                  <th className="px-6 py-4 text-xs font-bold text-security-400 uppercase">N° DNI</th>
+                  <th className="px-6 py-4 text-xs font-bold text-security-400 uppercase text-center">Veces Ingresado<br/><span className="text-[10px] font-normal opacity-70">(En periodo)</span></th>
+                  <th className="px-6 py-4 text-xs font-bold text-security-400 uppercase text-center">Ludópata</th>
+                  <th className="px-6 py-4 text-xs font-bold text-security-400 uppercase">Sala</th>
+                  <th className="px-6 py-4 text-xs font-bold text-security-400 uppercase">Fecha</th>
+                  <th className="px-6 py-4 text-xs font-bold text-security-400 uppercase">Hora</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-security-800/50">
+                {historialLoading ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-security-400">Cargando datos...</td>
+                  </tr>
+                ) : hCurrentItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-security-500">No hay ingresos registrados en este rango.</td>
+                  </tr>
+                ) : (
+                  hCurrentItems.map((ingreso) => (
+                    <tr key={ingreso.id} className="hover:bg-security-800/30 transition-colors">
+                      <td className="px-6 py-3 font-mono font-medium text-white">{ingreso.dni}</td>
+                      <td className="px-6 py-3 text-center">
+                        <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${ingreso.vecesIngresado > 1 ? 'bg-security-danger/20 text-security-danger border border-security-danger/30' : 'bg-security-800 text-security-300'}`}>
+                          {ingreso.vecesIngresado}
+                        </span>
+                      </td>
+                      <td className="px-6 py-3 text-center">
+                        {ingreso.isLudopata ? (
+                          <span className="inline-flex px-2 py-1 rounded bg-security-danger/20 text-security-danger text-xs font-bold uppercase tracking-wider border border-security-danger/30">Sí (Bloqueado)</span>
+                        ) : (
+                          <span className="inline-flex px-2 py-1 rounded bg-security-success/10 text-security-success text-xs font-bold uppercase tracking-wider border border-security-success/20">No (Apto)</span>
+                        )}
+                      </td>
+                      <td className="px-6 py-3 text-sm text-security-300">{ingreso.salaId.replace('sala_', 'SALA ').toUpperCase()}</td>
+                      <td className="px-6 py-3 text-sm text-security-300 font-mono">
+                        {new Date(ingreso.fechaHora).toLocaleDateString('es-PE')}
+                      </td>
+                      <td className="px-6 py-3 text-sm text-security-400 font-mono">
+                        {new Date(ingreso.fechaHora).toLocaleTimeString('es-PE')}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          {hTotalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 mt-6">
+              <button 
+                onClick={() => setHistorialPage(prev => Math.max(prev - 1, 1))}
+                disabled={historialPage === 1}
+                className="p-2 rounded-lg bg-security-900 border border-security-700 hover:bg-security-800 disabled:opacity-50 text-security-400"
+              >
+                <FaChevronLeft className="text-xs" />
+              </button>
+              
+              {hGetPageNumbers().map((page, index) => (
+                <button
+                  key={index}
+                  onClick={() => typeof page === 'number' ? setHistorialPage(page) : null}
+                  disabled={typeof page !== 'number'}
+                  className={`min-w-[32px] h-8 flex items-center justify-center rounded-lg text-xs font-medium border transition-all ${
+                    page === historialPage 
+                      ? 'bg-security-primary text-white border-security-primary shadow-lg shadow-security-primary/20' 
+                      : typeof page === 'number'
+                        ? 'bg-security-900 border-security-700 text-security-400 hover:text-white hover:bg-security-800'
+                        : 'bg-transparent border-transparent text-security-600 cursor-default'
+                  }`}
+                >
+                  {page}
+                </button>
+              ))}
+
+              <button 
+                onClick={() => setHistorialPage(prev => Math.min(prev + 1, hTotalPages))}
+                disabled={historialPage === hTotalPages}
+                className="p-2 rounded-lg bg-security-900 border border-security-700 hover:bg-security-800 disabled:opacity-50 text-security-400"
+              >
+                <FaChevronRight className="text-xs" />
+              </button>
+            </div>
+          )}
         </div>
       </main>
     </div>
