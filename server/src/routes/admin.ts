@@ -157,8 +157,11 @@ router.get('/stats', authenticateToken, async (req, res) => {
 // Ingreso stats (Today)
 router.get('/ingresos-hoy', authenticateToken, async (req, res) => {
   try {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    const now = new Date();
+    // Obtener la hora actual simulada en Perú (UTC-5)
+    const peruTime = new Date(now.getTime() - (5 * 60 * 60 * 1000));
+    // 00:00:00 de hoy en Perú equivale a las 05:00:00 UTC
+    const startOfDay = new Date(Date.UTC(peruTime.getUTCFullYear(), peruTime.getUTCMonth(), peruTime.getUTCDate(), 5, 0, 0, 0));
 
     const ingresosGrouped = await prisma.ingreso.groupBy({
       by: ['salaId'],
@@ -193,19 +196,18 @@ router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
 
   try {
     const [startYear, startMonth, startDay] = String(startDate).split('-');
-    const start = new Date(Number(startYear), Number(startMonth) - 1, Number(startDay));
+    // Hora Perú (UTC-5): 00:00:00 Perú = 05:00:00 UTC
+    const start = new Date(Date.UTC(Number(startYear), Number(startMonth) - 1, Number(startDay), 5, 0, 0, 0));
     
     const [endYear, endMonth, endDay] = String(endDate).split('-');
-    const end = new Date(Number(endYear), Number(endMonth) - 1, Number(endDay));
+    // 23:59:59.999 Perú = 04:59:59.999 del día siguiente en UTC
+    const end = new Date(Date.UTC(Number(endYear), Number(endMonth) - 1, Number(endDay), 28, 59, 59, 999));
 
     if (isNaN(start.getTime()) || isNaN(end.getTime())) {
       return res.status(400).json({ error: 'Fechas inválidas' });
     }
 
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
-
-    const isSameDay = start.toDateString() === end.toDateString();
+    const isSameDay = startYear === endYear && startMonth === endMonth && startDay === endDay;
 
     const ingresos = await prisma.ingreso.findMany({
       where: {
@@ -224,6 +226,9 @@ router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
     });
 
     let chartData: any[] = [];
+    
+    // Función auxiliar para convertir a Hora Perú (UTC-5)
+    const getPeruTime = (date: Date) => new Date(date.getTime() - (5 * 60 * 60 * 1000));
 
     if (isSameDay) {
       // Group by hour
@@ -233,7 +238,8 @@ router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
       }));
 
       ingresos.forEach(ingreso => {
-        const hour = ingreso.fechaHora.getHours();
+        const peruTime = getPeruTime(ingreso.fechaHora);
+        const hour = peruTime.getUTCHours();
         chartData[hour].count += 1;
       });
     } else {
@@ -241,29 +247,31 @@ router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
       const diffTime = Math.abs(end.getTime() - start.getTime());
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-      const formatLabel = (date: Date) => {
+      const formatLabel = (peruDate: Date) => {
         if (diffDays <= 7) {
           const dias = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-          return dias[date.getDay()];
+          return dias[peruDate.getUTCDay()];
         } else {
-          return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
+          return `${String(peruDate.getUTCDate()).padStart(2, '0')}/${String(peruDate.getUTCMonth() + 1).padStart(2, '0')}`;
         }
       };
 
-      // Ensure we preserve exact dates for mapping, then convert to labels for the chart
       const dataMap = new Map(); // Key: exact YYYY-MM-DD, Value: count
       const labelsMap = new Map(); // Key: exact YYYY-MM-DD, Value: Label
 
       const current = new Date(start);
       while (current <= end) {
-        const exactKey = current.toISOString().split('T')[0];
+        const peruCurrent = getPeruTime(current);
+        const exactKey = peruCurrent.toISOString().split('T')[0];
         dataMap.set(exactKey, 0);
-        labelsMap.set(exactKey, formatLabel(current));
+        labelsMap.set(exactKey, formatLabel(peruCurrent));
+        // Avanzar un día
         current.setDate(current.getDate() + 1);
       }
 
       ingresos.forEach(ingreso => {
-        const exactKey = ingreso.fechaHora.toISOString().split('T')[0];
+        const peruTime = getPeruTime(ingreso.fechaHora);
+        const exactKey = peruTime.toISOString().split('T')[0];
         if (dataMap.has(exactKey)) {
           dataMap.set(exactKey, dataMap.get(exactKey) + 1);
         }
