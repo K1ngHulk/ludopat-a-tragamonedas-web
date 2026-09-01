@@ -194,10 +194,15 @@ router.get('/ingresos-grafico', authenticateToken, async (req, res) => {
   try {
     const [startYear, startMonth, startDay] = String(startDate).split('-');
     const start = new Date(Number(startYear), Number(startMonth) - 1, Number(startDay));
-    start.setHours(0, 0, 0, 0);
     
     const [endYear, endMonth, endDay] = String(endDate).split('-');
     const end = new Date(Number(endYear), Number(endMonth) - 1, Number(endDay));
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return res.status(400).json({ error: 'Fechas inválidas' });
+    }
+
+    start.setHours(0, 0, 0, 0);
     end.setHours(23, 59, 59, 999);
 
     const isSameDay = start.toDateString() === end.toDateString();

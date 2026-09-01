@@ -272,26 +272,24 @@ const AdminDashboard = () => {
             <FaDesktop className="text-security-primary" /> Accesos APTOS Hoy (Por Sala)
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-            {ingresos.length === 0 ? (
-              <div className="col-span-full bg-security-900/30 border border-security-800 rounded-xl p-4 text-security-500 text-sm text-center">
-                Aún no hay ingresos registrados el día de hoy.
-              </div>
-            ) : (
-              ingresos.map((ingreso) => (
+            {['sala_ambar', 'sala_atlantic', 'sala_gambinos', 'sala_blackjack', 'sala_blackjack2', 'sala_dora2'].map((salaId) => {
+              const ingresoData = ingresos.find(i => i.salaId === salaId);
+              const count = ingresoData ? ingresoData._count.id : 0;
+              return (
                 <button 
-                  key={ingreso.salaId} 
-                  onClick={() => setSelectedSala(ingreso.salaId)}
-                  className={`bg-security-900/60 border ${selectedSala === ingreso.salaId ? 'border-security-primary ring-2 ring-security-primary/20' : 'border-security-700/50 hover:bg-security-800/80'} p-3 rounded-xl flex flex-col items-center justify-center transition-all shadow-lg focus:outline-none`}
+                  key={salaId} 
+                  onClick={() => setSelectedSala(salaId)}
+                  className={`bg-security-900/60 border ${selectedSala === salaId ? 'border-security-primary ring-2 ring-security-primary/20' : 'border-security-700/50 hover:bg-security-800/80'} p-3 rounded-xl flex flex-col items-center justify-center transition-all shadow-lg focus:outline-none`}
                 >
                   <span className="text-[10px] text-security-400 font-bold uppercase tracking-widest text-center truncate w-full">
-                    {ingreso.salaId.replace('sala_', 'SALA ')}
+                    {salaId.replace('sala_', 'SALA ')}
                   </span>
                   <span className="text-3xl font-black text-security-success mt-1 drop-shadow-md">
-                    {ingreso._count.id}
+                    {count}
                   </span>
                 </button>
-              ))
-            )}
+              );
+            })}
           </div>
         </div>
 
